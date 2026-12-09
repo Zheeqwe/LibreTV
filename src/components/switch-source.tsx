@@ -7,12 +7,16 @@ import type { SourceConfig, SearchResultItem } from '@/lib/types';
 import { buildWatchUrl, cn } from '@/lib/utils';
 import { useAppStore, resolveSource } from '@/lib/store';
 import { qualityKey, qualityLabel } from '@/lib/quality';
+import { classifySourceAds } from '@/lib/source-ads';
+import { compareRanks } from '@/lib/source-sort';
 import { useToast } from './toast';
 import { Icon } from './icon';
 import { SmartImage } from './smart-image';
 import { EmptyState, LoadingState } from './states';
 import { useFocusTrap } from './use-focus-trap';
 import { QualityBadge } from './quality-badge';
+import { AdBadge } from './ad-badge';
+import { SourceSortSwitch } from './source-sort-switch';
 import { useQualityProbe } from './use-quality-probe';
 
 /**
@@ -168,14 +172,22 @@ export function SwitchSourceModal({
     if (targets.length > 0) probe(targets);
   }, [phase, candidates, probe]);
 
+  const sourceSortMode = useAppStore((s) => s.sourceSortMode);
+
   const sorted = useMemo(() => [...candidates].sort((a, b) => {
     const aCurrent = isCurrentCandidate(a, currentSourceKey, currentVodId);
     const bCurrent = isCurrentCandidate(b, currentSourceKey, currentVodId);
     if (aCurrent !== bCurrent) return aCurrent ? -1 : 1;
-    const msA = a.ok ? a.ms ?? 99_999 : 99_999;
-    const msB = b.ok ? b.ms ?? 99_999 : 99_999;
-    return msA - msB;
-  }), [candidates, currentSourceKey, currentVodId]);
+    // 测速失败的源永远垫底：排序模式只决定可用源之间的先后
+    if (!!a.ok !== !!b.ok) return a.ok ? -1 : 1;
+    const rank = (c: Candidate) => ({
+      height: qualities[qualityKey(c.source.key, c.result.vodId)]?.height ?? 0,
+      adClass: classifySourceAds(c.source.name, c.source.url),
+      // 同档同画质时快的在前：把测速耗时借作 compareRanks 的末位决胜键
+      index: c.ok ? c.ms ?? 99_999 : 99_999,
+    });
+    return compareRanks(rank(a), rank(b), sourceSortMode);
+  }), [candidates, currentSourceKey, currentVodId, qualities, sourceSortMode]);
 
   /**
    * 面板展示的源：优先用户点过的那个；还没点过时先落到「第一个可切换的源」——
@@ -298,6 +310,11 @@ export function SwitchSourceModal({
                       '源站未提供画质'}
               </p>
             )}
+            {phase === 'done' && sorted.length > 1 && (
+              <div className="mt-2">
+                <SourceSortSwitch />
+              </div>
+            )}
           </div>
           <button className="p-1.5 rounded-md text-muted hover:text-content hover:bg-hover" onClick={onClose} aria-label="关闭">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -342,6 +359,7 @@ export function SwitchSourceModal({
                       onClick={() => setSelectedKey(key)}
                     >
                       <span className="max-w-[8rem] truncate font-medium">{c.source.name}</span>
+                      <AdBadge adClass={classifySourceAds(c.source.name, c.source.url)} className="!text-[10px]" />
                       {isCurrent && <span className="text-[10px] opacity-80">当前</span>}
                       {qLabel && <span className="text-[10px] tabular-nums opacity-70">{qLabel}</span>}
                       {c.ok ? (
@@ -399,6 +417,7 @@ export function SwitchSourceModal({
                         {c.source.name}
                       </h3>
                       <QualityBadge entry={qualities[qKey]} loading={probing[qKey]} onRetry={() => retry([c.result])} />
+                      <AdBadge adClass={classifySourceAds(c.source.name, c.source.url)} />
                       {isCurrent && (
                         <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-accent/15 text-accent">播放中</span>
                       )}
