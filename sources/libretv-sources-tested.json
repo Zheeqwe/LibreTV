@@ -1,6 +1,6 @@
 {
   "name": "精选10源订阅（大肥鱼）",
-  "version": "2026-12-09c",
+  "version": "2026-12-09d",
   "sources": [
     {
       "name": "量子资源",
@@ -48,8 +48,8 @@
       "isAdult": false
     },
     {
-      "name": "金鹰资源",
-      "url": "https://jinyingzy.com/api.php/provide/vod",
+      "name": "如意资源",
+      "url": "https://cj.rycjapi.com/api.php/provide/vod",
       "isAdult": false
     }
   ],
