@@ -112,8 +112,8 @@ function WatchContent() {
 
   // 详情查询：无 id（纯直连链接分享）时跳过
   const detailQuery = useQuery({
-    queryKey: ['detail', sourceKey, vodId, source?.url],
-    queryFn: ({ signal }) => api.detail(vodId, source!, signal),
+    queryKey: ['detail', sourceKey, vodId, source?.url, store.yellowFilter],
+    queryFn: ({ signal }) => api.detail(vodId, source!, signal, store.yellowFilter),
     enabled: Boolean(source && vodId && verified),
     staleTime: 5 * 60_000,
   });
