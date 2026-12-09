@@ -132,7 +132,7 @@ export function SwitchSourceModal({
         setPhase('testing');
         await Promise.all(
           matched.map(async (c) => {
-            const r = await api.detailSpeed(c.result.vodId, c.source, controller.signal);
+            const r = await api.detailSpeed(c.result.vodId, c.source, controller.signal, store.yellowFilter);
             if (cancelled) return;
             c.ok = r.ok;
             c.ms = r.ms;
@@ -233,7 +233,7 @@ export function SwitchSourceModal({
     const controller = new AbortController();
     retestAbortRef.current = controller;
     try {
-      const r = await api.detailSpeed(c.result.vodId, c.source, controller.signal);
+      const r = await api.detailSpeed(c.result.vodId, c.source, controller.signal, store.yellowFilter);
       if (controller.signal.aborted) return;
       setCandidates((prev) =>
         prev.map((x) =>
