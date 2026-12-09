@@ -27,6 +27,8 @@ const HOST_RULES: Record<string, SourceAdClass> = {
   // —— 插播广告分片，广告过滤可去掉 ——
   'lziapi.com': 'filterable', // 量子影视
   'lzcaiji.com': 'filterable', // 量子资源
+  // —— 实测干净 ——
+  'rycjapi.com': 'clean', // 如意资源
   // —— 烧录广告压进画面 ——
   'jinyingzy.com': 'ads', // 金鹰资源
   'hongniuzy2.com': 'ads', // 红牛资源
@@ -42,6 +44,7 @@ const HOST_RULES: Record<string, SourceAdClass> = {
 /** 按源名核心词分类（域名未命中时的兜底；顺序即优先级，用全名避免误伤同名不同源） */
 const NAME_RULES: ReadonlyArray<readonly [RegExp, SourceAdClass]> = [
   [/量子/, 'filterable'],
+  [/如意资源/, 'clean'],
   [/金鹰资源/, 'ads'],
   [/红牛/, 'ads'],
   [/淘片/, 'ads'],
