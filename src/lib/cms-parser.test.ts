@@ -6,6 +6,8 @@ import {
   filterAdultResults,
   filterRelevantResults,
   isAdultContent,
+  isAdultItem,
+  isExplicitAdultTitle,
   isRelevant,
   normalizeTitle,
   parseDetail,
@@ -161,17 +163,61 @@ describe('parseDetailPageHtml', () => {
 });
 
 describe('成人内容过滤', () => {
-  it('识别敏感分类', () => {
-    expect(isAdultContent('伦理片')).toBe(true);
+  it('露骨分类命中拦截', () => {
+    expect(isAdultContent('福利')).toBe(true);
     expect(isAdultContent('福利片')).toBe(true);
+    expect(isAdultContent('里番动漫')).toBe(true);
+    expect(isAdultContent('港台三级')).toBe(true);
+    expect(isAdultContent('写真热舞')).toBe(true);
+    expect(isAdultContent('AV明星')).toBe(true);
+    expect(isAdultContent('国产精品')).toBe(true);
+    expect(isAdultContent('日韩无码')).toBe(true);
+    expect(isAdultContent('人妻系列')).toBe(true);
+    expect(isAdultContent('成人动漫')).toBe(true);
+    expect(isAdultContent('情色片')).toBe(true);
+  });
+
+  it('伦理类与正常分类放行（用户口径：伦理保留）', () => {
+    expect(isAdultContent('伦理片')).toBe(false);
+    expect(isAdultContent('倫理片')).toBe(false);
+    expect(isAdultContent('韩国伦理')).toBe(false);
+    expect(isAdultContent('日本伦理')).toBe(false);
+    expect(isAdultContent('擦边短剧')).toBe(false);
     expect(isAdultContent('科幻片')).toBe(false);
+    expect(isAdultContent('剧情片')).toBe(false);
     expect(isAdultContent(undefined)).toBe(false);
   });
 
-  it('filterAdultResults 按开关过滤', () => {
-    const items = [{ typeName: '伦理片' }, { typeName: '剧情片' }];
-    expect(filterAdultResults(items, true)).toEqual([{ typeName: '剧情片' }]);
-    expect(filterAdultResults(items, false)).toHaveLength(2);
+  it('标题强露骨词拦截，正常剧名放行', () => {
+    expect(isExplicitAdultTitle('快乐写真馆：情欲暗房')).toBe(true);
+    expect(isExplicitAdultTitle('乳色吐息')).toBe(true);
+    expect(isExplicitAdultTitle('花之夏 / 石森瑞穗 [HIGR-048]')).toBe(true);
+    expect(isExplicitAdultTitle('福利姬OL黑丝女神')).toBe(true);
+    expect(isExplicitAdultTitle('愤怒的伦理学')).toBe(false);
+    expect(isExplicitAdultTitle('福利院的阳光')).toBe(false);
+    expect(isExplicitAdultTitle('死亡写真')).toBe(false);
+    expect(isExplicitAdultTitle('世界上最长的写真')).toBe(false);
+    expect(isExplicitAdultTitle('成人礼')).toBe(false);
+    expect(isExplicitAdultTitle('激情燃烧的岁月')).toBe(false);
+    expect(isExplicitAdultTitle('三级警戒')).toBe(false);
+    expect(isExplicitAdultTitle('午夜凶铃')).toBe(false);
+    expect(isExplicitAdultTitle(undefined)).toBe(false);
+  });
+
+  it('filterAdultResults 按开关过滤（分类+标题两层）', () => {
+    const items = [
+      { typeName: '伦理片', name: '愤怒的伦理学' },
+      { typeName: '剧情片', name: '流浪地球2' },
+      { typeName: '福利', name: '某福利视频' },
+      { typeName: '伦理片', name: '快乐写真馆：情欲暗房' },
+      { typeName: '里番动漫', name: '某里番' },
+    ];
+    expect(filterAdultResults(items, true)).toEqual([
+      { typeName: '伦理片', name: '愤怒的伦理学' },
+      { typeName: '剧情片', name: '流浪地球2' },
+    ]);
+    expect(filterAdultResults(items, false)).toHaveLength(5);
+    expect(isAdultItem({ typeName: '剧情片', name: '普通电影' })).toBe(false);
   });
 });
 

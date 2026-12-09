@@ -141,8 +141,9 @@ export const api = {
     return searchStream(wd, sources, filterAdult, onSource, signal);
   },
 
-  detail: (id: string, source: SourceConfig, signal?: AbortSignal) => {
+  detail: (id: string, source: SourceConfig, signal?: AbortSignal, filterAdult?: boolean) => {
     const sp = new URLSearchParams({ id, source: JSON.stringify(source) });
+    if (filterAdult) sp.set('filterAdult', '1');
     return request<VideoDetail>(`/api/detail?${sp.toString()}`, { signal });
   },
 
@@ -211,10 +212,10 @@ export const api = {
   },
 
   /** 换源：按标题跨源搜索并取详情，附带接口耗时（测速）；支持 signal 以便关闭弹窗时中止在途请求 */
-  detailSpeed: async (id: string, source: SourceConfig, signal?: AbortSignal) => {
+  detailSpeed: async (id: string, source: SourceConfig, signal?: AbortSignal, filterAdult?: boolean) => {
     const start = performance.now();
     try {
-      const detail = await api.detail(id, source, signal);
+      const detail = await api.detail(id, source, signal, filterAdult);
       return { ok: true, ms: Math.round(performance.now() - start), detail };
     } catch (err) {
       return { ok: false, ms: Math.round(performance.now() - start), detail: undefined as VideoDetail | undefined, error: err instanceof Error ? err.message : '失败' };

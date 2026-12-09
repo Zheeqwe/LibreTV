@@ -171,21 +171,71 @@ export function parseDetailPageHtml(
   };
 }
 
-/** 敏感分类过滤（成人内容过滤，关键词与旧版保持一致） */
-const ADULT_KEYWORDS = [
-  '伦理片', '福利', '倫理片', '福利片', '日本伦理', '日本福利', '日本福利片', '日本伦理片', '擦边短剧', '擦边', '韩国伦理','里番动漫', '门事件', '萝莉少女', '制服诱惑', '国产传媒',
-  'cosplay', '黑丝诱惑', '无码', '日本无码', '有码', '日本有码', 'SWAG',
-  '网红主播', '色情片', '同性片', '福利视频', '无码高清', '有码高清', '91视频', '自拍偷拍', 'mini传媒', '福利片',
+/**
+ * 成人内容过滤（yellowFilter 开启时生效）。
+ *
+ * 口径（2026-12-09 用户定稿）：伦理类（伦理片/伦理剧/韩国伦理等）正常保留，只拦露骨成人内容。
+ * 两层判定：
+ * 1) 分类层：typeName 命中露骨分类词即拦（福利/成人/情色/里番/三级/写真/AV 等）。
+ *    伦理不在拦截词内——几乎所有普通源都有伦理片分类，按它拦会误杀整源正常内容。
+ * 2) 标题层：只拦强露骨词（无码/情欲/性爱/番号等），避开正常剧名用词：
+ *    福利院的阳光、死亡写真、愤怒的伦理学、成人礼、激情燃烧的岁月、三级警戒、午夜凶铃均放行。
+ * 源级 isAdult 排除仍在 store 层（整源标记为成人时不参与搜索），与本层互补。
+ */
+const ADULT_CATEGORY_KEYWORDS = [
+  '福利', '成人', '情色', '色情', '激情', '艳情', '里番', '三级', '写真', '午夜', '限制级',
+  '秀场', '无码', '有码', '自拍', '偷拍', '人妻', '巨乳', '口交', '自慰', '颜射', '强奸',
+  '乱伦', '制服诱惑', '黑丝诱惑', '大秀', '两性', '大尺度', '门事件', '萝莉少女', '主播',
+  '美女', '国产传媒', 'mini传媒', '91视频', 'SWAG', '国产精品', '日韩精品', '欧美精品',
+  '动漫精品', '精品合辑',
 ];
 
-export function isAdultContent(typeName: string | undefined): boolean {
-  if (!typeName) return false;
-  return ADULT_KEYWORDS.some((k) => typeName.includes(k));
+/** AV 作为独立词元出现（AV明星/AV女优等），避免误伤含 av 的拉丁词 */
+const ADULT_CATEGORY_AV_PATTERN = /(^|[^A-Za-z])AV([^A-Za-z]|$)/i;
+
+/** 标题强露骨词：正常影视剧名几乎不会出现，出现即可判定露骨 */
+const ADULT_TITLE_KEYWORDS = [
+  '无码', '里番', '情欲', '情慾', '色情', '情色', '性爱', '做爱', '巨乳', '口交', '自慰',
+  '颜射', '中出', '乱伦', '强奸', '乳色', '裸露', '裸体', '福利姬', 'AV女优', 'AV明星',
+  '限制级', '大尺度', '淫', '偷拍',
+];
+
+/** 成人番号（如 [HIGR-048]、GREDB-1037）：方括号内或独立出现的 字母-数字 编号 */
+const ADULT_TITLE_CODE_PATTERN = /\[[A-Za-z]{2,6}-?\d{3,4}\]|\b[A-Z]{3,6}-\d{3,4}\b/;
+
+/** 繁简归一：源站分类偶有繁体写法（倫理片/寫真等），匹配前统一成简体 */
+const TRADITIONAL_TO_SIMPLIFIED: Record<string, string> = {
+  倫: '伦', 寫: '写', 慾: '欲', 門: '门', 蘿: '萝', 絲: '丝', 誘: '诱', 碼: '码', 頻: '频', 艷: '艳', 強: '强', 姦: '奸',
+};
+
+function normalizeForAdultMatch(s: string): string {
+  return s.replace(/[倫寫慾門蘿絲誘碼頻艷強姦]/g, (ch) => TRADITIONAL_TO_SIMPLIFIED[ch] ?? ch);
 }
 
-export function filterAdultResults<T extends { typeName?: string }>(items: T[], enabled: boolean): T[] {
+/** 分类是否露骨成人分类（伦理类返回 false，正常保留） */
+export function isAdultContent(typeName: string | undefined): boolean {
+  if (!typeName) return false;
+  const normalized = normalizeForAdultMatch(typeName);
+  if (ADULT_CATEGORY_AV_PATTERN.test(normalized)) return true;
+  return ADULT_CATEGORY_KEYWORDS.some((k) => normalized.includes(k));
+}
+
+/** 标题是否含强露骨词（分类正常但标题露骨的条目靠这一层拦） */
+export function isExplicitAdultTitle(name: string | undefined): boolean {
+  if (!name) return false;
+  const normalized = normalizeForAdultMatch(name);
+  if (ADULT_TITLE_CODE_PATTERN.test(normalized)) return true;
+  return ADULT_TITLE_KEYWORDS.some((k) => normalized.includes(k));
+}
+
+/** 条目级判定：露骨分类或露骨标题，任一命中即视为成人条目 */
+export function isAdultItem(item: { typeName?: string; name?: string }): boolean {
+  return isAdultContent(item.typeName) || isExplicitAdultTitle(item.name);
+}
+
+export function filterAdultResults<T extends { typeName?: string; name?: string }>(items: T[], enabled: boolean): T[] {
   if (!enabled) return items;
-  return items.filter((item) => !isAdultContent(item.typeName));
+  return items.filter((item) => !isAdultItem(item));
 }
 
 /**
