@@ -1,6 +1,6 @@
 {
   "name": "精选10源订阅（大肥鱼）",
-  "version": "2026-12-09d",
+  "version": "2026-12-09e",
   "sources": [
     {
       "name": "量子资源",
@@ -28,8 +28,8 @@
       "isAdult": false
     },
     {
-      "name": "速播资源",
-      "url": "https://subocaiji.com/api.php/provide/vod",
+      "name": "母鸡资源",
+      "url": "https://mujiziyuan.com/api.php/provide/vod/",
       "isAdult": false
     },
     {
