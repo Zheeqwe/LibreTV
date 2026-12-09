@@ -4,10 +4,14 @@ import { useEffect, useMemo, useState } from 'react';
 import type { SearchResultItem, SourceConfig } from '@/lib/types';
 import { useAppStore } from '@/lib/store';
 import { qualityKey } from '@/lib/quality';
+import { classifySourceAds } from '@/lib/source-ads';
+import { pickRecommendedSource, sortSourceItems } from '@/lib/source-sort';
 import { compactRemarks, formatRemarks, inferGroupRemarks } from '@/lib/remarks';
 import { cn } from '@/lib/utils';
 import { SmartImage } from './smart-image';
 import { QualityBadge } from './quality-badge';
+import { AdBadge } from './ad-badge';
+import { SourceSortSwitch } from './source-sort-switch';
 import { useQualityProbe } from './use-quality-probe';
 import { useInView } from './use-in-view';
 
@@ -83,6 +87,7 @@ export function AggregatedCard({
 }) {
   const imageProxyMode = useAppStore((s) => s.imageProxyMode);
   const customImageProxy = useAppStore((s) => s.customImageProxy);
+  const sourceSortMode = useAppStore((s) => s.sourceSortMode);
   const [imgFailed, setImgFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const showImg = !!group.pic && !imgFailed;
@@ -121,20 +126,15 @@ export function AggregatedCard({
   const singleItem = multi ? undefined : group.items[0];
   const singleKey = singleItem ? qualityKey(singleItem.sourceKey, singleItem.vodId) : undefined;
 
-  // 展开面板按画质降序（同级保持原有源顺序）：探到一个更好的就往上走，
-  // 用户不必自己横向比较三行灰字。没探到 / 未探到的排在最后。
-  const heightOf = (item: SearchResultItem) => qualities[qualityKey(item.sourceKey, item.vodId)]?.height ?? 0;
-  const sortedItems = useMemo(() => {
-    const height = (item: SearchResultItem) => qualities[qualityKey(item.sourceKey, item.vodId)]?.height ?? 0;
-    return group.items
-      .map((item, index) => ({ item, index }))
-      .sort((a, b) => height(b.item) - height(a.item) || a.index - b.index)
-      .map((entry) => entry.item);
-  }, [group.items, qualities]);
-  const bestHeight = sortedItems.reduce((max, item) => Math.max(max, heightOf(item)), 0);
-  // 并列最高时只强调排在第一的那一行：三个源里框两个等于没有推荐
-  const firstBest = sortedItems.find((item) => bestHeight > 0 && heightOf(item) === bestHeight);
-  const bestKey = firstBest ? qualityKey(firstBest.sourceKey, firstBest.vodId) : undefined;
+  // 展开面板按当前排序模式排（智能=干净优先 / 画质优先 / 无广告优先）：
+  // 探测结果陆续回来时列表自己往上走，用户不必横向比较每一行。
+  const sortedItems = useMemo(
+    () => sortSourceItems(group.items, qualities, sourceSortMode),
+    [group.items, qualities, sourceSortMode]
+  );
+  // 推荐 = 当前模式下的第一名；没有任何画质/干净结论时不框，避免把原始顺序当推荐
+  const recommended = pickRecommendedSource(sortedItems, qualities);
+  const recommendedKey = recommended ? qualityKey(recommended.sourceKey, recommended.vodId) : undefined;
   // 各源集数一致时（常见：同剧多源同步更新）只在表头说一次，逐行不再重复
   const remarksList = sortedItems.map((item) => compactRemarks(item.remarks));
   const sharedRemarks =
@@ -200,13 +200,16 @@ export function AggregatedCard({
               {group.typeName && <span className="tag bg-accent/15 text-accent">{group.typeName}</span>}
               {group.year && <span className="tag bg-purple-500/15 text-purple-600 dark:text-purple-300">{group.year}</span>}
               {adult && <span className="tag bg-pink-500/15 text-pink-600 dark:text-pink-400">(18+)</span>}
-              {/* 单源卡片没有展开列表，画质只能在这里露出；失败态可点重试 */}
+              {/* 单源卡片没有展开列表，画质与广告结论只能在这里露出；失败态可点重试 */}
               {singleKey && (
                 <QualityBadge
                   entry={qualities[singleKey]}
                   loading={probing[singleKey]}
                   onRetry={singleItem ? () => retry([singleItem]) : undefined}
                 />
+              )}
+              {singleItem && (
+                <AdBadge adClass={classifySourceAds(singleItem.sourceName, singleItem.sourceUrl)} />
               )}
             </div>
             <p className="text-xs text-muted line-clamp-2 mb-2">{group.remarks || '暂无介绍'}</p>
@@ -265,6 +268,14 @@ export function AggregatedCard({
                 </p>
               ))}
           </div>
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <SourceSortSwitch />
+            {recommended && (
+              <p className="text-[10px] text-faint truncate">
+                推荐 <span className="text-accent">{recommended.sourceName}</span>
+              </p>
+            )}
+          </div>
           {/*
             单列全宽行：两列在卡片实际宽度（约 330px）下每列只剩 148px，
             源名必截断，且源数为奇数时必然留半行空。一行内「源名 / 画质 / 集数 / 播放」
@@ -274,7 +285,7 @@ export function AggregatedCard({
             {sortedItems.map((item) => {
               const itemKey = qualityKey(item.sourceKey, item.vodId);
               const label = compactRemarks(item.remarks);
-              const isBest = itemKey === bestKey;
+              const isBest = itemKey === recommendedKey;
               return (
                 <div
                   key={`${item.sourceKey}_${item.vodId}`}
@@ -302,6 +313,7 @@ export function AggregatedCard({
                   aria-label={`使用 ${item.sourceName} 播放${label && !sharedRemarks ? `，${label}` : ''}`}
                 >
                   <span className="font-medium text-content truncate flex-1 min-w-0">{item.sourceName}</span>
+                  <AdBadge adClass={classifySourceAds(item.sourceName, item.sourceUrl)} />
                   <QualityBadge
                     entry={qualities[itemKey]}
                     loading={probing[itemKey]}
