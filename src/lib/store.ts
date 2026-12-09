@@ -6,6 +6,7 @@ import type { QualityEntry, SourceConfig, LiveSourceConfig, SourceSearchOutcome 
 import { normalizeDoubanCategories, type DoubanCategory } from './douban-categories';
 import { migrateSkipMarks, type SkipMark, type SkipSegment } from './skip-marks';
 import { isQualityEntryFresh, mergeQualityEntries, qualityKey } from './quality';
+import { isSourceSortMode, type SourceSortMode } from './source-sort';
 import { clearLiveProbeResultsDb, loadLiveProbeResults, saveLiveProbeResults } from './db';
 import { PERSIST_KEY, createThrottledStorage, subscribePersistChanges } from './persist-storage';
 
@@ -50,6 +51,8 @@ export interface AppSettings {
    */
   autoSkipSegments: boolean;
   imageProxyMode: 'direct' | 'proxy' | 'custom';
+  /** 来源排序模式：智能（干净优先）/ 画质优先 / 无广告优先，见 lib/source-sort.ts */
+  sourceSortMode: SourceSortMode;
   /** 用户是否在设置中主动选择过封面图加载方式；为 false 时部署者的 DEFAULT_IMAGE_MODE 默认值可生效 */
   imageProxyModeTouched: boolean;
   customImageProxy: string;
@@ -367,6 +370,8 @@ export const useAppStore = create<AppState>()(
       // 默认省服务器流量；老用户保持已持久化的选择不受影响。
       // 部署者可用 DEFAULT_IMAGE_MODE=proxy 下发内置代理优先（最稳定，吃服务器流量）
       imageProxyMode: 'direct',
+      // 来源排序默认智能：干净优先、同档画质降序（与改造前的纯画质排序相比只把烧录广告源后置）
+      sourceSortMode: 'smart',
       imageProxyModeTouched: false,
       customImageProxy: '',
 
@@ -879,8 +884,9 @@ export const useAppStore = create<AppState>()(
       // v8：订阅新增 refreshDays / failStreak——两者都缺省即「纯手动 + 无失败记录」，
       //     与旧行为完全一致，因此无需改写存量数据，仅借版本号让 migrate 跑一遍。
       // v9：首页推荐新增自定义栏目列表；老快照补空数组，继续使用内置分类。
+      // v10：新增来源排序模式 sourceSortMode；缺失或非法值回落智能模式。
       // 此前未声明 version 的存量数据会被视为 v0 并走 migrate 补齐。
-      version: 9,
+      version: 10,
       migrate: (persisted, version) => {
         const state = { ...((persisted ?? {}) as Partial<AppState>) };
         if (!Array.isArray(state.liveRecent)) state.liveRecent = [];
@@ -938,6 +944,9 @@ export const useAppStore = create<AppState>()(
         if (version < 9) {
           state.doubanCategories = normalizeDoubanCategories(state.doubanCategories);
         }
+        if (!isSourceSortMode(state.sourceSortMode)) {
+          state.sourceSortMode = 'smart';
+        }
         return state as AppState;
       },
       // envSources 由服务端每次下发，不进 localStorage；
@@ -967,6 +976,7 @@ export const useAppStore = create<AppState>()(
         skipMarks: s.skipMarks,
         autoSkipSegments: s.autoSkipSegments,
         imageProxyMode: s.imageProxyMode,
+        sourceSortMode: s.sourceSortMode,
         imageProxyModeTouched: s.imageProxyModeTouched,
         customImageProxy: s.customImageProxy,
       }),
