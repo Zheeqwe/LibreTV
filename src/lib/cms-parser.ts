@@ -47,11 +47,12 @@ export function parseSearchList(
 }
 
 /**
- * 从 vod_play_url 中提取分集地址：格式 源1$$$源2，集1$URL1#集2$URL2。
- * 部分源（如量子 lziapi、非凡 ffzy）第一条线路是网页中转页（…/share/xxx，不可播），
- * 真实 m3u8 在后面的线路里，因此优先取包含 m3u8 直链的线路；均无 m3u8 时回退第一条。
+ * 从 vod_play_url 中提取全部分集线路：格式 源1$$$源2，集1$URL1#集2$URL2。
+ * 返回按线路分组的地址表；含 m3u8 直链的线路排在前面（相对顺序不变），
+ * 因为部分源（如量子 lziapi、非凡 ffzy）第一条线路是网页中转页（…/share/xxx，不可播），
+ * 真实 m3u8 在后面的线路里。播放取第一组即可；画质探测需要全部组做线路回退。
  */
-export function extractEpisodesFromPlayUrl(playUrl: string): string[] {
+export function extractEpisodeGroupsFromPlayUrl(playUrl: string): string[][] {
   if (!playUrl) return [];
   const groups = playUrl
     .split('$$$')
@@ -65,8 +66,28 @@ export function extractEpisodesFromPlayUrl(playUrl: string): string[] {
         .filter((url) => url.startsWith('http://') || url.startsWith('https://'))
     )
     .filter((eps) => eps.length > 0);
-  if (groups.length === 0) return [];
-  return groups.find((eps) => eps.some((url) => url.includes('.m3u8'))) ?? groups[0];
+  const withM3u8 = groups.filter((eps) => eps.some((url) => url.includes('.m3u8')));
+  const rest = groups.filter((eps) => !eps.some((url) => url.includes('.m3u8')));
+  return [...withM3u8, ...rest];
+}
+
+/** 从 vod_play_url 中提取分集地址：取排序后的第一条线路（播放用） */
+export function extractEpisodesFromPlayUrl(playUrl: string): string[] {
+  return extractEpisodeGroupsFromPlayUrl(playUrl)[0] ?? [];
+}
+
+/**
+ * 详情 JSON 响应 → 全部分集线路（画质探测的线路回退用）。
+ * 与 parseDetail 的取数口径一致：vod_play_url 优先，简介里的 m3u8 兜底成单线路。
+ */
+export function parseDetailEpisodeGroups(data: unknown): string[][] {
+  const d = data as { list?: Record<string, unknown>[] };
+  if (!d || !Array.isArray(d.list) || d.list.length === 0) return [];
+  const vod = d.list[0];
+  const groups = extractEpisodeGroupsFromPlayUrl(String(vod.vod_play_url ?? ''));
+  if (groups.length > 0) return groups;
+  const fallback = extractM3u8FromText(String(vod.vod_content ?? ''));
+  return fallback.length > 0 ? [fallback] : [];
 }
 
 /** 从简介文本中兜底提取 m3u8 链接 */

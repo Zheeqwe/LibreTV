@@ -42,6 +42,14 @@ export function isRetryableTimeout(error?: string): boolean {
 }
 
 /**
+ * 「测不出」（无高度也无错误）结果的缓存有效期。
+ * 这类结论混合了两种成因：结构性的（HEVC 分片、moov 在尾部的 mp4——重试也不会变）
+ * 与偶发性的（分片一时拉不到、CDN 当时抖动）。按成功结果存 30 天会把偶发失败
+ * 冻成永久「未知」；6 小时后重探一次，代价只是一次轻量请求。
+ */
+export const QUALITY_UNKNOWN_TTL_MS = 6 * 60 * 60 * 1000;
+
+/**
  * 条目是否仍在有效期内（唯一判定入口，写入与读取都走这里）。
  *
  * 读取路径也必须过滤：qualityMap 是持久化的，刷新页面后旧条目直接从 localStorage
@@ -49,7 +57,11 @@ export function isRetryableTimeout(error?: string): boolean {
  * 只清理不过滤的话，过期条目会被当成终态显示，且因为「已有结论就不再探」而永不过期。
  */
 export function isQualityEntryFresh(entry: QualityEntry, now = Date.now()): boolean {
-  const ttl = entry.error ? QUALITY_FAIL_TTL_MS : QUALITY_TTL_MS;
+  const ttl = entry.error
+    ? QUALITY_FAIL_TTL_MS
+    : entry.height !== undefined
+      ? QUALITY_TTL_MS
+      : QUALITY_UNKNOWN_TTL_MS;
   return now - entry.timestamp < ttl;
 }
 
@@ -112,7 +124,7 @@ export function mergeQualityEntries(
   now = Date.now()
 ): Record<string, QualityEntry> {
   const next: Record<string, QualityEntry> = {};
-  // 过期条目顺带清理。「测不出」（无 error）是有效结论，按长 TTL 保留，
+  // 过期条目顺带清理。「测不出」（无 error）按中等 TTL 保留（见 QUALITY_UNKNOWN_TTL_MS），
   // 否则每次展开来源面板都会白探测一遍同一个源；失败按短 TTL 淘汰，给重试留机会
   for (const [key, entry] of Object.entries(current)) {
     if (isQualityEntryFresh(entry, now)) next[key] = entry;

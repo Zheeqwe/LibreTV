@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   QUALITY_FAIL_TTL_MS,
   QUALITY_TTL_MS,
+  QUALITY_UNKNOWN_TTL_MS,
   describeQualityBadge,
   failureReasonLabel,
   inferHeightFromBitrate,
@@ -169,12 +170,14 @@ seg0.ts
 describe('isQualityEntryFresh', () => {
   const T = 1_700_000_000_000;
 
-  it('成功与「测不出」按长 TTL 判定', () => {
+  it('成功按长 TTL、「测不出」按中等 TTL 判定', () => {
     const ok: QualityEntry = { height: 1080, from: 'probe', timestamp: T };
     const unknown: QualityEntry = { from: 'probe', timestamp: T };
     expect(isQualityEntryFresh(ok, T + QUALITY_TTL_MS - 1)).toBe(true);
-    expect(isQualityEntryFresh(unknown, T + QUALITY_TTL_MS - 1)).toBe(true);
     expect(isQualityEntryFresh(ok, T + QUALITY_TTL_MS + 1)).toBe(false);
+    // 「测不出」混着偶发失败（分片一时拉不到），不能像成功结果那样冻 30 天
+    expect(isQualityEntryFresh(unknown, T + QUALITY_UNKNOWN_TTL_MS - 1)).toBe(true);
+    expect(isQualityEntryFresh(unknown, T + QUALITY_UNKNOWN_TTL_MS + 1)).toBe(false);
   });
 
   it('失败按短 TTL 判定：过期后允许重试', () => {

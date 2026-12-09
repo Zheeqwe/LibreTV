@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  extractEpisodeGroupsFromPlayUrl,
   extractEpisodesFromPlayUrl,
   extractM3u8FromText,
   filterAdultResults,
@@ -80,6 +81,30 @@ describe('extractEpisodesFromPlayUrl', () => {
 
   it('空输入返回空数组', () => {
     expect(extractEpisodesFromPlayUrl('')).toEqual([]);
+  });
+});
+
+describe('extractEpisodeGroupsFromPlayUrl', () => {
+  it('保留全部线路，m3u8 线路排前、相对顺序不变', () => {
+    const play =
+      'HD中字$https://vip.lzcdn2.com/share/abc$$$线路一$https://cdn/a.m3u8$$$线路二$https://cdn2/b.m3u8';
+    expect(extractEpisodeGroupsFromPlayUrl(play)).toEqual([
+      ['https://cdn/a.m3u8'],
+      ['https://cdn2/b.m3u8'],
+      ['https://vip.lzcdn2.com/share/abc'],
+    ]);
+  });
+
+  it('无 m3u8 时按原始顺序保留全部线路', () => {
+    const play = '第1集$https://cdn/a.mp4$$$第1集$https://cdn2/a.mp4';
+    expect(extractEpisodeGroupsFromPlayUrl(play)).toEqual([
+      ['https://cdn/a.mp4'],
+      ['https://cdn2/a.mp4'],
+    ]);
+  });
+
+  it('空输入返回空数组', () => {
+    expect(extractEpisodeGroupsFromPlayUrl('')).toEqual([]);
   });
 });
 

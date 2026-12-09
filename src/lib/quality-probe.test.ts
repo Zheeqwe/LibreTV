@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { probeEpisodeOrder, probeQuality } from './quality-probe';
+import { parseBestVariant, probeEpisodeOrder, probeQuality } from './quality-probe';
 import type { SourceConfig } from './types';
 
 const mocks = vi.hoisted(() => ({ fetchUpstream: vi.fn() }));
@@ -324,5 +324,142 @@ seg0.ts
     const result = await probeQuality({ source: { ...SOURCE, url: 'not-a-url' }, id: '123' });
     expect(result.error).toBeDefined();
     expect(result.height).toBeUndefined();
+  });
+});
+
+describe('probeQuality 失败回退', () => {
+  /** 取某次 fetchUpstream 调用的请求头 */
+  function headersOf(callIndex: number): Record<string, string> {
+    return (mocks.fetchUpstream.mock.calls[callIndex]?.[1] as { headers?: Record<string, string> })?.headers ?? {};
+  }
+
+  it('m3u8 被防盗链拒绝：换 UA 姿势重试后探到画质', async () => {
+    mocks.fetchUpstream.mockClear();
+    mocks.fetchUpstream.mockImplementation((url: string, options?: { headers?: Record<string, string> }) => {
+      if (url.includes('ac=videolist')) return Promise.resolve(route(url));
+      if (url === PLAYLIST_URL) {
+        // 桌面 UA 被拒，移动 UA 放行（采集站常见姿势）
+        const ua = options?.headers?.['User-Agent'] ?? '';
+        return Promise.resolve(
+          ua.includes('Mobile') ? new Response(MASTER, { status: 200 }) : new Response('', { status: 403 })
+        );
+      }
+      return Promise.resolve(route(url));
+    });
+
+    const result = await probeQuality({ source: SOURCE, id: '123' });
+    expect(result.height).toBe(1080);
+    expect(result.error).toBeUndefined();
+    // 清单请求了两次，且第二次换了 UA
+    const playlistCalls = mocks.fetchUpstream.mock.calls
+      .map((call, i) => ({ url: call[0] as string, i }))
+      .filter((c) => c.url === PLAYLIST_URL);
+    expect(playlistCalls).toHaveLength(2);
+    expect(headersOf(playlistCalls[0].i)['User-Agent']).not.toContain('Mobile');
+    expect(headersOf(playlistCalls[1].i)['User-Agent']).toContain('Mobile');
+  });
+
+  it('所有姿势都被防盗链拒绝：报 HTTP 403 且不再拉分片', async () => {
+    mocks.fetchUpstream.mockClear();
+    mocks.fetchUpstream.mockImplementation((url: string) => {
+      if (url.includes('ac=videolist')) return Promise.resolve(route(url));
+      if (url === PLAYLIST_URL) return Promise.resolve(new Response('', { status: 403 }));
+      return Promise.resolve(route(url));
+    });
+
+    const result = await probeQuality({ source: SOURCE, id: '123' });
+    expect(result.height).toBeUndefined();
+    expect(result.error).toBe('HTTP 403');
+    // 5 套姿势都试过（桌面/移动 × 源站根/CDN 根 Referer + 无 Referer）
+    expect(urls().filter((u) => u === PLAYLIST_URL)).toHaveLength(5);
+    expect(urls().some((u) => u.endsWith('.ts'))).toBe(false);
+  });
+
+  it('首条线路失效：回退到第二条线路探到画质', async () => {
+    const LINE1 = 'https://cdn.test/line1/index.m3u8';
+    const LINE2 = 'https://cdn.test/line2/index.m3u8';
+    mocks.fetchUpstream.mockClear();
+    mocks.fetchUpstream.mockImplementation((url: string) => {
+      if (url.includes('ac=videolist')) {
+        const body = JSON.stringify({
+          list: [{ vod_id: '123', vod_name: 'x', vod_play_url: `第1集$${LINE1}$$$第1集$${LINE2}` }],
+        });
+        return Promise.resolve(new Response(body, { status: 200 }));
+      }
+      if (url === LINE1) return Promise.resolve(new Response('', { status: 404 }));
+      if (url === LINE2) return Promise.resolve(new Response(MASTER, { status: 200 }));
+      return Promise.resolve(new Response('not found', { status: 404 }));
+    });
+
+    const result = await probeQuality({ source: SOURCE, id: '123' });
+    expect(result.height).toBe(1080);
+    expect(urls()).toContain(LINE1);
+    expect(urls()).toContain(LINE2);
+  });
+
+  it('master 没写档位信息：跟进子清单再下沉分片', async () => {
+    const BARE_MASTER = `#EXTM3U
+#EXT-X-STREAM-INF:PROGRAM-ID=1
+high/index.m3u8
+`;
+    mocks.fetchUpstream.mockClear();
+    mocks.fetchUpstream.mockImplementation((url: string) => {
+      if (url.includes('ac=videolist')) return Promise.resolve(route(url));
+      if (url === PLAYLIST_URL) return Promise.resolve(new Response(BARE_MASTER, { status: 200 }));
+      if (url === 'https://cdn.test/2024/01/abc/high/index.m3u8') {
+        return Promise.resolve(new Response(SINGLE_TS, { status: 200 }));
+      }
+      if (url.endsWith('.ts')) return Promise.resolve(bytesResponse(buildTs()));
+      return Promise.resolve(new Response('not found', { status: 404 }));
+    });
+
+    const result = await probeQuality({ source: SOURCE, id: '123' });
+    expect(result.height).toBe(1080);
+    expect(urls()).toContain('https://cdn.test/2024/01/abc/high/index.m3u8');
+    // 分片按子清单目录解析，而不是 master 的目录
+    expect(urls()).toContain('https://cdn.test/2024/01/abc/high/seg0.ts');
+  });
+
+  it('分片被防盗链拒绝：报 HTTP 403（短缓存可重试），不当作「未知」', async () => {
+    currentPlaylist = SINGLE_TS;
+    mocks.fetchUpstream.mockClear();
+    mocks.fetchUpstream.mockImplementation((url: string) => {
+      if (url.endsWith('.ts')) return Promise.resolve(new Response('', { status: 403 }));
+      return Promise.resolve(route(url));
+    });
+
+    const result = await probeQuality({ source: SOURCE, id: '123' });
+    expect(result.height).toBeUndefined();
+    expect(result.error).toBe('HTTP 403');
+  });
+});
+
+describe('parseBestVariant', () => {
+  it('按码率选最高档并带出子清单地址', () => {
+    const variant = parseBestVariant(MASTER);
+    expect(variant?.height).toBe(1080);
+    expect(variant?.uri).toBe('1080/index.m3u8');
+  });
+
+  it('只有 BANDWIDTH 时按码率反推高度', () => {
+    const text = `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=6000000
+a.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=1000000
+b.m3u8
+`;
+    expect(parseBestVariant(text)).toEqual({ height: 1080, uri: 'a.m3u8' });
+  });
+
+  it('档位信息全缺时只给子清单地址，供调用方跟进', () => {
+    const text = `#EXTM3U
+#EXT-X-STREAM-INF:PROGRAM-ID=1
+only.m3u8
+`;
+    expect(parseBestVariant(text)).toEqual({ height: undefined, uri: 'only.m3u8' });
+  });
+
+  it('媒体列表不是 master：返回 undefined', () => {
+    expect(parseBestVariant(SINGLE_TS)).toBeUndefined();
   });
 });
