@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { guardRequest } from '@/lib/api-guard';
-import { cmsRequestHeaders, parseDetail, parseDetailPageHtml } from '@/lib/cms-parser';
+import { cmsRequestHeaders, isAdultItem, parseDetail, parseDetailPageHtml } from '@/lib/cms-parser';
 import { fetchUpstream, getCache, setCache } from '@/lib/fetch-utils';
 import { checkUpstreamAllowed } from '@/lib/ssrf';
 import type { SourceConfig, VideoDetail } from '@/lib/types';
@@ -33,6 +33,11 @@ export async function GET(req: Request) {
   const id = (url.searchParams.get('id') || '').trim();
   const source = parseSource(url.searchParams.get('source'));
   const baseUrl = (url.searchParams.get('baseUrl') || '').trim(); // 可选：详情页根地址
+  // 成人过滤开启时，详情层再拦一次：搜索结果被过滤后，旧链接/直达详情也不露出露骨条目
+  const filterAdult = url.searchParams.get('filterAdult') === '1';
+  const blockedByAdultFilter = (detail: VideoDetail) =>
+    filterAdult &&
+    isAdultItem({ typeName: detail.videoInfo.typeName, name: detail.videoInfo.title });
 
   if (!id || !/^[\w-]+$/.test(id)) {
     return NextResponse.json({ error: '无效的视频ID' }, { status: 400 });
@@ -48,6 +53,9 @@ export async function GET(req: Request) {
     const cacheKey = `detail:${source.url}|${detailRoot}|${id}`;
     const cached = getCache<VideoDetail>(cacheKey);
     if (cached) {
+      if (blockedByAdultFilter(cached)) {
+        return NextResponse.json({ error: '该内容已被成人过滤拦截' }, { status: 404 });
+      }
       return NextResponse.json(cached);
     }
 
@@ -94,6 +102,9 @@ export async function GET(req: Request) {
 
     if (!resolved || resolved.episodes.length === 0) {
       return NextResponse.json({ error: '未找到播放资源' }, { status: 404 });
+    }
+    if (blockedByAdultFilter(resolved)) {
+      return NextResponse.json({ error: '该内容已被成人过滤拦截' }, { status: 404 });
     }
     setCache(cacheKey, resolved, DETAIL_CACHE_TTL);
     return NextResponse.json(resolved);
