@@ -1,6 +1,6 @@
 {
   "name": "试播订阅（大肥鱼·测完删）",
-  "version": "2026-12-10-test",
+  "version": "2026-12-10-test2",
   "sources": [
     {"name": "快云蓝光", "url": "https://kuaiyun-api.com/api.php/provide/vod", "isAdult": false},
     {"name": "fox资源", "url": "https://api.foxzyapi.com/api.php/provide/vod", "isAdult": false},
@@ -11,6 +11,8 @@
     {"name": "天空资源", "url": "https://m3u8.tiankongapi.com/api.php/provide/vod", "isAdult": false},
     {"name": "豆瓣资源", "url": "https://caiji.dbzy5.com/api.php/provide/vod", "isAdult": false},
     {"name": "吉吉资源", "url": "https://caiji.jjzyapi.com/api.php/provide/vod", "isAdult": false},
-    {"name": "芒果资源", "url": "https://caiji.mgzyapi.com/api.php/provide/vod", "isAdult": false}
+    {"name": "芒果资源", "url": "https://caiji.mgzyapi.com/api.php/provide/vod", "isAdult": false},
+    {"name": "急速资源", "url": "http://www.jisuzy.com/api.php/provide/vod", "isAdult": false},
+    {"name": "豪华资源", "url": "http://haohuazy.com/api.php/provide/vod", "isAdult": false}
   ]
 }
